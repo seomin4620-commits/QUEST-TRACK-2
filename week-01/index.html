@@ -1,0 +1,989 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>계란 훔치기 1인칭</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #87c7f0;
+    font-family: "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; color: #fff;
+    user-select: none; -webkit-user-select: none; }
+  #game { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; }
+  .hud { position: fixed; top: 12px; left: 16px; display: flex; flex-direction: column;
+    gap: 6px; pointer-events: none; max-width: calc(100% - 220px); }
+  .box { background: rgba(20,30,40,0.7); padding: 7px 13px; border-radius: 12px;
+    font-weight: bold; font-size: 17px; }
+  #hatch:empty { display: none; }
+  #speed { color: #7ff0ff; }
+  #minimap { position: fixed; top: 12px; right: 16px; width: 180px; height: 120px;
+    border-radius: 10px; border: 2px solid rgba(255,255,255,0.6); pointer-events: none; }
+  .help { position: fixed; bottom: 12px; left: 16px; right: 16px; display: flex; flex-wrap: wrap;
+    gap: 6px 10px; justify-content: center; pointer-events: none; font-size: 14px; }
+  .help span { background: rgba(20,30,40,0.7); padding: 5px 11px; border-radius: 999px; }
+  #cross { position: fixed; left: 50%; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px;
+    pointer-events: none; }
+  #cross::before, #cross::after { content: ""; position: absolute; background: rgba(255,255,255,0.85); }
+  #cross::before { left: 8px; top: 0; width: 2px; height: 18px; }
+  #cross::after { top: 8px; left: 0; height: 2px; width: 18px; }
+  #danger { position: fixed; inset: 0; pointer-events: none; opacity: 0;
+    box-shadow: inset 0 0 160px 40px rgba(255,0,0,0.9); }
+  #overlay { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; text-align: center; background: rgba(10,20,30,0.78); padding: 16px; }
+  #overlay h1 { font-size: 42px; margin: 0 0 14px; }
+  #overlay p { font-size: 17px; margin: 4px 0; line-height: 1.5; }
+  #overlay .go { margin-top: 18px; font-size: 22px; font-weight: bold; color: #ffd34d; }
+  #overlay.hidden { display: none; }
+  #train { position: fixed; left: 50%; bottom: 70px; transform: translateX(-50%); width: 280px;
+    background: rgba(20,30,40,0.8); border: 2px solid #ffd34d; border-radius: 12px; padding: 8px 12px;
+    text-align: center; font-weight: bold; pointer-events: none; display: none; }
+  #train .bar { height: 12px; background: #333; border-radius: 6px; margin-top: 6px; overflow: hidden; }
+  #train .fill { height: 100%; width: 0; background: linear-gradient(90deg, #4de8ff, #ffd34d); }
+  #pop { position: fixed; left: 50%; top: 38%; transform: translate(-50%, 0); font-size: 34px;
+    font-weight: bold; color: #4de8ff; text-shadow: 0 0 12px #00c8ff, 0 3px 0 #000; white-space: nowrap;
+    pointer-events: none; opacity: 0; transition: opacity 0.2s, top 0.8s; }
+  #pop.show { opacity: 1; top: 32%; }
+  #err { position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
+    background: #223; font-size: 20px; padding: 20px; text-align: center; }
+  @media (max-width: 600px) {
+    .hud { max-width: calc(100% - 150px); }
+    .box { font-size: 13px; }
+    #minimap { width: 120px; height: 80px; }
+    .help { font-size: 11px; }
+    #overlay h1 { font-size: 30px; }
+    #overlay p { font-size: 14px; }
+    #pop { font-size: 22px; }
+  }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="cross"></div>
+<div id="danger"></div>
+<div class="hud">
+  <div class="box" id="score">🐣 부화 0 / 10</div>
+  <div class="box" id="speed">⚡ 스피드 0</div>
+  <div class="box" id="where">📍 내 기지</div>
+  <div class="box" id="status">시작을 기다리는 중</div>
+  <div class="box" id="hatch"></div>
+</div>
+<canvas id="minimap" width="360" height="240"></canvas>
+<div id="train">🏃 런닝머신<div class="bar"><div class="fill" id="trainFill"></div></div></div>
+<div id="pop"></div>
+<div class="help">
+  <span>🖱️ 마우스로 둘러보기 · WASD/방향키로 걷기 · 폰은 왼쪽 끌기 걷기 / 오른쪽 끌기 둘러보기</span>
+  <span>🏃 기지 런닝머신에서 화면 쪽으로 달리면 스피드가 끝없이 올라요</span>
+  <span>🔒 보스마다 필요한 스피드가 있어요</span>
+  <span>🥚 알을 훔치면 보스가 🐾 발자국을 따라와요</span>
+</div>
+<div id="overlay">
+  <h1>🥚 계란 훔치기 · 보스 10마리</h1>
+  <p>마우스로 둘러보고 WASD(방향키)로 걸어요. 폰은 왼쪽 끌기로 걷고 오른쪽 끌기로 둘러봐요.</p>
+  <p>기지의 빛나는 <b>런닝머신</b>에서 화면 쪽으로 달리면 <b>스피드</b>가 끝없이 올라가요.</p>
+  <p>길을 따라가면 <b>보스 10마리</b>의 구역이 있어요. 보스마다 <b>필요한 스피드</b>가 있어요.</p>
+  <p>알을 훔치면 보스가 깨어나 내 <b>발자국 트레일</b>을 따라와요. 잡히면 알을 빼앗기고 기지로 돌아가요.</p>
+  <p>기지 부화기에 넣은 알은 <b>20초</b> 뒤 아기 보스로 부화해요. 10마리 모두 부화시키면 승리!</p>
+  <div class="go">화면을 클릭해서 시작 (Esc = 잠깐 멈춤)</div>
+</div>
+<div id="err">3D 그림 도구를 불러오지 못했어요.<br>인터넷이 연결돼 있는지 확인하고 새로고침해 주세요.</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+if (typeof THREE === 'undefined') {
+  document.getElementById('err').style.display = 'flex';
+  throw new Error('three.js 없음');
+}
+
+// ================= 기본 설정 =================
+const canvas = document.getElementById('game');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x87c7f0);
+scene.fog = new THREE.Fog(0x87c7f0, 50, 110);
+
+const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 250);
+camera.rotation.order = 'YXZ';
+scene.add(camera);
+function resize() {
+  renderer.setSize(innerWidth, innerHeight, false);
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0x557744, 0.75));
+const sun = new THREE.DirectionalLight(0xffffff, 0.85);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -45, right: 45, top: 45, bottom: -45, near: 1, far: 120 });
+scene.add(sun); scene.add(sun.target);
+
+const mat = (color, extra = {}) => new THREE.MeshLambertMaterial({ color, ...extra });
+const glowMat = color => new THREE.MeshBasicMaterial({ color });
+function shadowy(m) { m.castShadow = true; m.receiveShadow = true; return m; }
+
+// 모양 만들기 도우미 (g 에 붙여요)
+function add(g, geo, material, x, y, z, rx = 0, ry = 0, rz = 0) {
+  const m = shadowy(new THREE.Mesh(geo, typeof material === 'number' ? mat(material) : material));
+  m.position.set(x, y, z); m.rotation.set(rx, ry, rz); g.add(m); return m;
+}
+const BOX = (g, w, h, d, c, x, y, z, rx, ry, rz) => add(g, new THREE.BoxGeometry(w, h, d), c, x, y, z, rx, ry, rz);
+const BALL = (g, r, c, x, y, z, sx = 1, sy = 1, sz = 1) => { const m = add(g, new THREE.SphereGeometry(r, 16, 12), c, x, y, z); m.scale.set(sx, sy, sz); return m; };
+const CONE = (g, r, h, c, x, y, z, rx, ry, rz) => add(g, new THREE.ConeGeometry(r, h, 10), c, x, y, z, rx, ry, rz);
+const CYL = (g, rt, rb, h, c, x, y, z, rx, ry, rz) => add(g, new THREE.CylinderGeometry(rt, rb, h, 12), c, x, y, z, rx, ry, rz);
+function EYE(g, r, c, x, y, z) {
+  const e = BALL(g, r, typeof c === 'number' ? glowMat(c) : c, x, y, z);
+  (g.userData.eyes = g.userData.eyes || []).push(e); return e;
+}
+
+// 늘 같은 결과가 나오는 랜덤
+function rng(seed) { return () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; }; }
+
+// ================= 스피드 (끝없이 올라가요) =================
+const fmt = n => {
+  if (!isFinite(n)) return '∞';
+  if (n >= 1e36) return n.toExponential(2).replace('e+', 'e');
+  const u = ['', 'k', 'M', 'B', 'T', 'Qa', 'Qi', 'Sx', 'Sp', 'Oc', 'No', 'Dc'];
+  let i = 0;
+  while (n >= 1000 && i < u.length - 1) { n /= 1000; i++; }
+  return i === 0 ? String(Math.floor(n)) : n.toFixed(n < 10 ? 2 : n < 100 ? 1 : 0) + u[i];
+};
+const moveSpeedFor = pts => 7 + 1.5 * Math.log2(1 + pts);   // 스피드 숫자 → 실제 걷는 빠르기
+const TRAIN_RATE = 0.12;   // 런닝머신에서 1초마다 스피드가 (1 + 스피드×0.12) 만큼 늘어요
+
+// ================= 보스 구역 =================
+const ZONE_W = 28, ZONE_START = 20;
+const ZONES = [
+  { name: '호수',       boss: '백조',          icon: '🦢', type: 'swan',     need: 0,      ground: 0x8fcf7a, egg: 0xffffff },
+  { name: '정글',       boss: '타이거',        icon: '🐯', type: 'tiger',    need: 15,     ground: 0x2f6b2a, egg: 0xffa53a },
+  { name: '눈',         boss: '북극곰',        icon: '🐻', type: 'bear',     need: 60,     ground: 0xeef3f8, egg: 0xcfeaff },
+  { name: '화산',       boss: '케르베로스',    icon: '🌋', type: 'cerberus', need: 200,    ground: 0x3a2a26, egg: 0xff5a1f },
+  { name: '깊은 바다',  boss: '벨루가 고래',   icon: '🐋', type: 'beluga',   need: 600,    ground: 0x1d4f8a, egg: 0x5fd0ff },
+  { name: '선사시대',   boss: '티렉스',        icon: '🦖', type: 'trex',     need: 2000,   ground: 0x9a7a4a, egg: 0x8fd16a },
+  { name: '코스믹',     boss: '스켈레탈 보스', icon: '💀', type: 'skeleton', need: 7000,   ground: 0x2a1a4a, egg: 0xb84dff },
+  { name: '체리 블라썸', boss: '오니 타이거',  icon: '🌸', type: 'oni',      need: 25000,  ground: 0xf3c6d6, egg: 0xff7aa8 },
+  { name: '타이탄 템플', boss: '고릴라 킹',    icon: '🦍', type: 'gorilla',  need: 90000,  ground: 0x8c8a80, egg: 0xffd34d },
+  { name: '천사와 악마', boss: '천사와 악마',  icon: '😇', type: 'angel',    need: 300000, ground: 0xd8d0e8, egg: 0xfff4c0 },
+];
+ZONES.forEach((z, i) => {
+  z.i = i;
+  z.x0 = ZONE_START + i * ZONE_W;
+  z.cx = z.x0 + ZONE_W / 2;
+  z.nestX = z.cx; z.nestZ = i % 2 === 0 ? -13 : 13;
+  z.homeX = z.cx + 4; z.homeZ = z.nestZ * 0.6;
+  z.bossSpeed = moveSpeedFor(z.need) * 0.9;
+  z.scale = 1 + i * 0.07;
+});
+const X_MIN = -12, X_MAX = ZONE_START + ZONE_W * ZONES.length, Z_MAX = 24;
+const zoneAt = x => ZONES.find(z => x >= z.x0 && x < z.x0 + ZONE_W);
+
+// ================= 맵: 땅, 길, 울타리 =================
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(800, 300), mat(0x5d9a3c));
+ground.rotation.x = -Math.PI / 2; ground.position.x = 150; ground.receiveShadow = true; scene.add(ground);
+function flat(w, d, color, x, z, y = 0.012, material) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), material || mat(color));
+  m.rotation.x = -Math.PI / 2; m.position.set(x, y, z); m.receiveShadow = true; scene.add(m); return m;
+}
+flat(ZONE_START - X_MIN, Z_MAX * 2, 0x72b04a, (X_MIN + ZONE_START) / 2, 0);
+flat(X_MAX - 8, 6, 0xd9c08a, (8 + X_MAX) / 2, 0, 0.03);   // 길
+
+const fenceMat = mat(0xa8763e);
+function fence(x, z, w, d) { const f = shadowy(new THREE.Mesh(new THREE.BoxGeometry(w, 1.2, d), fenceMat)); f.position.set(x, 0.6, z); scene.add(f); }
+const midX = (X_MIN + X_MAX) / 2, lenX = X_MAX - X_MIN;
+fence(midX, -Z_MAX - 0.3, lenX + 1.2, 0.6); fence(midX, Z_MAX + 0.3, lenX + 1.2, 0.6);
+fence(X_MIN - 0.3, 0, 0.6, Z_MAX * 2); fence(X_MAX + 0.3, 0, 0.6, Z_MAX * 2);
+
+const OBST = [];   // 부딪히는 것들 {x, z, r}
+
+// ================= 내 기지 =================
+const HOME = { x: 0, z: 0, half: 8 };
+const homePad = new THREE.Mesh(new THREE.BoxGeometry(16, 0.1, 16), mat(0xffd96a));
+homePad.position.set(0, 0.05, 0); homePad.receiveShadow = true; scene.add(homePad);
+const house = new THREE.Group();
+BOX(house, 4, 3, 3, 0xf2d6a2, 0, 1.5, 0);
+CONE(house, 3.4, 2.2, 0xc0583a, 0, 4.1, 0, 0, Math.PI / 4, 0);
+BOX(house, 1, 1.8, 0.1, 0x7a4a2a, 0, 0.9, 1.55);
+house.position.set(-5.2, 0, -4.6); scene.add(house);
+const HOUSE_BOX = { x: -5.2, z: -4.6, hx: 2.2, hz: 1.7 };
+
+// 부화기 (10칸)
+const incub = new THREE.Group();
+BOX(incub, 7.2, 0.5, 3.6, 0xd9a24a, 0, 0.25, 0);
+incub.position.set(3.3, 0, -5.35); scene.add(incub);
+const lamp = new THREE.PointLight(0xffa040, 0.9, 9); lamp.position.set(3.3, 2.5, -5.3); scene.add(lamp);
+const slotPos = i => ({ x: 0.6 + (i % 5) * 1.35, z: -6.2 + Math.floor(i / 5) * 1.7 });
+
+// ================= 빛나는 런닝머신 (기지 안) =================
+const TREAD = { x: -2.5, z: 4.5, len: 7, wid: 2.4 };
+const tread = new THREE.Group();
+const dark = mat(0x2c3038), gold = mat(0xf2c230, { emissive: 0x4a3500 });
+BOX(tread, TREAD.len + 0.8, 0.5, TREAD.wid + 1.0, dark, 0, 0.25, 0);
+for (const s of [-1, 1]) BOX(tread, TREAD.len + 0.8, 0.18, 0.22, gold, 0, 0.55, s * (TREAD.wid / 2 + 0.3));
+const beltCanvas = document.createElement('canvas'); beltCanvas.width = 256; beltCanvas.height = 128;
+(() => {
+  const g = beltCanvas.getContext('2d');
+  const grd = g.createLinearGradient(0, 0, 0, 128);
+  grd.addColorStop(0, '#0a5d73'); grd.addColorStop(0.5, '#1fd0f0'); grd.addColorStop(1, '#0a5d73');
+  g.fillStyle = grd; g.fillRect(0, 0, 256, 128);
+  g.strokeStyle = 'rgba(255,255,255,0.7)'; g.lineWidth = 4;
+  for (let x = 0; x < 256; x += 32) { g.beginPath(); g.moveTo(x, 10); g.lineTo(x + 14, 64); g.lineTo(x, 118); g.stroke(); }
+  g.strokeStyle = '#ffd34d'; g.lineWidth = 5;
+  g.beginPath(); g.arc(192, 64, 40, 0, 7); g.stroke();
+  g.beginPath(); g.arc(192, 64, 24, 0, 7); g.stroke();
+  for (let i = 0; i < 4; i++) {
+    const a = i * Math.PI / 2 + Math.PI / 4;
+    g.beginPath(); g.moveTo(192 + Math.cos(a) * 24, 64 + Math.sin(a) * 24);
+    g.lineTo(192 + Math.cos(a) * 46, 64 + Math.sin(a) * 46); g.stroke();
+  }
+})();
+const beltTex = new THREE.CanvasTexture(beltCanvas);
+beltTex.wrapS = beltTex.wrapT = THREE.RepeatWrapping;
+beltTex.repeat.set(TREAD.len / 4, 1);
+const beltTop = new THREE.Mesh(new THREE.PlaneGeometry(TREAD.len, TREAD.wid), new THREE.MeshBasicMaterial({ map: beltTex }));
+beltTop.rotation.x = -Math.PI / 2; beltTop.position.y = 0.52; tread.add(beltTop);
+for (const s of [-1, 1]) {
+  BOX(tread, 0.7, 0.8, 0.7, dark, -TREAD.len / 2 - 0.2, 0.4, s * (TREAD.wid / 2 + 0.45));
+  BOX(tread, 0.5, 0.06, 0.5, glowMat(0x4de8ff), -TREAD.len / 2 - 0.2, 0.83, s * (TREAD.wid / 2 + 0.45));
+}
+BOX(tread, 1.2, 1.0, TREAD.wid + 2.2, dark, TREAD.len / 2 + 0.6, 0.5, 0);
+BOX(tread, 0.35, 3.0, 2.4, gold, TREAD.len / 2 + 0.6, 2.5, 0);
+const screenCanvas = document.createElement('canvas'); screenCanvas.width = 256; screenCanvas.height = 320;
+const screenTex = new THREE.CanvasTexture(screenCanvas);
+const screen = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 2.6), new THREE.MeshBasicMaterial({ map: screenTex }));
+screen.rotation.y = -Math.PI / 2; screen.position.set(TREAD.len / 2 + 0.41, 2.5, 0); tread.add(screen);
+const flames = [];
+for (const s of [-1, 1]) {
+  BOX(tread, 0.55, 2.4, 0.55, gold, TREAD.len / 2 + 0.6, 2.2, s * (TREAD.wid / 2 + 0.75));
+  BOX(tread, 0.75, 0.25, 0.75, dark, TREAD.len / 2 + 0.6, 3.5, s * (TREAD.wid / 2 + 0.75));
+  const flame = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.9, 8),
+    new THREE.MeshBasicMaterial({ color: 0x6ff0ff, transparent: true, opacity: 0.85 }));
+  flame.position.set(TREAD.len / 2 + 0.6, 4.1, s * (TREAD.wid / 2 + 0.75)); tread.add(flame);
+  flames.push(flame);
+}
+const sparkleMat = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d');
+  g.fillStyle = '#bff6ff';
+  g.beginPath(); g.moveTo(32, 0); g.lineTo(38, 26); g.lineTo(64, 32); g.lineTo(38, 38);
+  g.lineTo(32, 64); g.lineTo(26, 38); g.lineTo(0, 32); g.lineTo(26, 26); g.closePath(); g.fill();
+  return new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+})();
+const sparkles = [];
+for (let i = 0; i < 14; i++) {
+  const s = new THREE.Sprite(sparkleMat);
+  s.userData = { x: (Math.random() - 0.5) * TREAD.len, z: (Math.random() - 0.5) * (TREAD.wid + 2), y: Math.random() * 4, sp: 0.4 + Math.random() * 0.6 };
+  tread.add(s); sparkles.push(s);
+}
+const treadLight = new THREE.PointLight(0x4de8ff, 1.2, 9); treadLight.position.set(0, 2, 0); tread.add(treadLight);
+tread.position.set(TREAD.x, 0, TREAD.z); scene.add(tread);
+const TREAD_BLOCK = { x: TREAD.x + TREAD.len / 2 + 0.6, z: TREAD.z, hx: 0.6, hz: TREAD.wid / 2 + 1.1 };
+
+let screenKey = '';
+function drawScreen(points, progress, nextText) {
+  const key = fmt(points) + ':' + Math.round(progress * 20) + nextText;
+  if (key === screenKey) return;
+  screenKey = key;
+  const g = screenCanvas.getContext('2d');
+  g.fillStyle = '#10161f'; g.fillRect(0, 0, 256, 320);
+  g.strokeStyle = '#4de8ff'; g.lineWidth = 6; g.strokeRect(10, 10, 236, 300);
+  g.fillStyle = '#4de8ff'; g.font = 'bold 34px sans-serif'; g.textAlign = 'center';
+  g.fillText('SPEED', 128, 66);
+  const txt = fmt(points);
+  g.fillStyle = '#ffd34d'; g.font = `bold ${txt.length > 5 ? 60 : 84}px sans-serif`;
+  g.fillText(txt, 128, 170);
+  g.fillStyle = '#333'; g.fillRect(36, 210, 184, 24);
+  g.fillStyle = '#4de8ff'; g.fillRect(36, 210, 184 * progress, 24);
+  g.fillStyle = '#fff'; g.font = 'bold 22px sans-serif';
+  g.fillText(nextText, 128, 275);
+  screenTex.needsUpdate = true;
+}
+
+// ================= 글자 표지 =================
+function makeLabel(h = 1, wide = 2) {
+  const c = document.createElement('canvas'); c.width = 128 * wide; c.height = 128;
+  const tex = new THREE.CanvasTexture(c);
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+  s.scale.set(h * wide, h, 1);
+  s.setText = (text, color = '#fff') => {
+    const k = text + color;
+    if (s.lastKey === k) return;
+    s.lastKey = k;
+    const g = c.getContext('2d');
+    g.clearRect(0, 0, c.width, c.height);
+    let size = 72;
+    g.font = `bold ${size}px sans-serif`;
+    while (g.measureText(text).width > c.width - 20 && size > 20) { size -= 4; g.font = `bold ${size}px sans-serif`; }
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.lineWidth = 10; g.strokeStyle = '#000'; g.strokeText(text, c.width / 2, 64);
+    g.fillStyle = color; g.fillText(text, c.width / 2, 64);
+    tex.needsUpdate = true;
+  };
+  return s;
+}
+
+// ================= 보스 모양 (모두 앞쪽이 +z) =================
+function tigerBody(g, body, stripe, eye, horns) {
+  BOX(g, 1.8, 1.5, 3.2, body, 0, 1.8, 0);
+  for (const z of [-1.2, -0.4, 0.4, 1.2]) BOX(g, 1.85, 1.55, 0.25, stripe, 0, 1.8, z);
+  BOX(g, 1.6, 1.4, 1.3, body, 0, 2.6, 2.0);
+  BOX(g, 1.65, 0.2, 1.0, stripe, 0, 3.1, 2.0);
+  for (const s of [-1, 1]) BOX(g, 0.4, 0.4, 0.2, body, s * 0.55, 3.45, 2.0);
+  BOX(g, 0.8, 0.5, 0.4, 0xffffff, 0, 2.25, 2.75);
+  BOX(g, 0.3, 0.2, 0.1, 0x222222, 0, 2.45, 2.97);
+  for (const s of [-1, 1]) EYE(g, 0.15, eye, s * 0.4, 2.9, 2.66);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) BOX(g, 0.5, 1.1, 0.5, body, sx * 0.6, 0.55, sz * 1.1);
+  CYL(g, 0.12, 0.15, 2, body, 0, 2.3, -2.2, -0.9);
+  if (horns) for (const s of [-1, 1]) CONE(g, 0.18, 0.9, 0xfff8e8, s * 0.45, 3.7, 2.1, 0, 0, -s * 0.3);
+}
+const BUILDERS = {
+  swan(g) {
+    BALL(g, 1.4, 0xffffff, 0, 1.4, 0, 1, 0.8, 1.5);
+    CYL(g, 0.28, 0.35, 2.2, 0xffffff, 0, 2.6, 1.3, 0.35);
+    BALL(g, 0.5, 0xffffff, 0, 3.7, 1.75);
+    CONE(g, 0.2, 0.6, 0xff8c1a, 0, 3.6, 2.35, Math.PI / 2);
+    for (const s of [-1, 1]) { EYE(g, 0.08, 0x111111, s * 0.3, 3.8, 2.1); BOX(g, 0.3, 0.9, 2, 0xf4f4f4, s * 1.35, 1.8, -0.1, 0, 0, s * 0.5); }
+    CONE(g, 0.4, 0.9, 0xffffff, 0, 1.6, -2.1, -Math.PI / 2 - 0.5);
+  },
+  tiger(g) { tigerBody(g, 0xff8c1a, 0x222222, 0x8aff4d, false); },
+  oni(g) {
+    tigerBody(g, 0xd8344a, 0x3a0b18, 0xffd34d, true);
+    BOX(g, 1.2, 0.15, 0.15, 0xffd34d, 0, 3.0, 2.68);
+  },
+  bear(g) {
+    const w = 0xf4f4f0;
+    BALL(g, 1.8, w, 0, 1.9, 0, 1, 0.85, 1.3);
+    BALL(g, 1, w, 0, 2.9, 2.0);
+    for (const s of [-1, 1]) { BALL(g, 0.3, w, s * 0.65, 3.8, 1.9); EYE(g, 0.12, 0x111111, s * 0.35, 3.15, 2.85); }
+    BALL(g, 0.45, 0xe8e6dc, 0, 2.7, 2.9);
+    BALL(g, 0.18, 0x111111, 0, 2.85, 3.32);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) CYL(g, 0.5, 0.5, 1.2, w, sx * 0.9, 0.6, sz * 1.2);
+  },
+  cerberus(g) {
+    const d = 0x3a2a2a;
+    BOX(g, 2.2, 1.6, 3.2, d, 0, 2, 0);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) BOX(g, 0.55, 1.3, 0.55, d, sx * 0.75, 0.65, sz * 1.1);
+    for (const x of [-1.1, 0, 1.1]) {
+      BOX(g, 0.9, 0.9, 1.1, d, x, 3.1, 1.9);
+      BOX(g, 0.5, 0.4, 0.6, 0x241818, x, 2.9, 2.6);
+      for (const s of [-1, 1]) { EYE(g, 0.1, 0xff2a00, x + s * 0.22, 3.3, 2.46); CONE(g, 0.14, 0.5, d, x + s * 0.28, 3.75, 1.7); }
+      add(g, new THREE.TorusGeometry(0.5, 0.1, 6, 12), 0xb0102a, x, 2.75, 1.5, Math.PI / 2);
+    }
+    CYL(g, 0.12, 0.15, 1.8, d, 0, 2.5, -2.1, -0.8);
+    add(g, new THREE.ConeGeometry(0.3, 0.8, 8), glowMat(0xff7a1a), 0, 3.3, -2.8);
+  },
+  beluga(g) {
+    const w = 0xe8f0f5;
+    BALL(g, 2, w, 0, 2.5, 0, 1, 0.85, 1.7);
+    BALL(g, 1.3, w, 0, 3.0, 2.3);
+    BOX(g, 2.4, 0.2, 0.8, w, 0, 2.5, -3.5);
+    for (const s of [-1, 1]) { BOX(g, 1.2, 0.15, 0.6, w, s * 2, 2.0, 0.6, 0, 0, -s * 0.4); EYE(g, 0.15, 0x223344, s * 0.95, 2.8, 2.6); }
+    BOX(g, 1.0, 0.08, 0.1, 0x9ab0c0, 0, 2.3, 3.55);
+  },
+  trex(g) {
+    const gr = 0x4f8a3a;
+    BALL(g, 1.5, gr, 0, 3, 0, 1, 1, 1.4);
+    BOX(g, 1.4, 1.3, 2, gr, 0, 4.4, 2.0);
+    BOX(g, 1.2, 0.4, 1.6, 0x3a6a2a, 0, 3.6, 2.2);
+    for (let i = -2; i <= 2; i++) CONE(g, 0.08, 0.25, 0xffffff, i * 0.25, 3.85, 2.95, Math.PI);
+    for (const s of [-1, 1]) {
+      EYE(g, 0.15, 0xffd34d, s * 0.6, 4.8, 2.4);
+      BOX(g, 0.7, 2, 0.9, gr, s * 0.8, 1, 0);
+      BOX(g, 0.25, 0.7, 0.25, gr, s * 0.7, 3, 1.5, 0.6);
+    }
+    CONE(g, 0.9, 3.5, gr, 0, 2.8, -2.8, -Math.PI / 2);
+  },
+  skeleton(g) {
+    const b = 0xeae4d0;
+    BOX(g, 1.5, 1.3, 1.6, b, 0, 4.2, 1.6);
+    BOX(g, 1.3, 0.35, 1.2, b, 0, 3.4, 1.8);
+    for (const s of [-1, 1]) {
+      EYE(g, 0.25, 0xb84dff, s * 0.4, 4.3, 2.42);
+      CONE(g, 0.18, 1.1, b, s * 0.55, 5.2, 1.3, -0.4, 0, -s * 0.3);
+      CYL(g, 0.15, 0.15, 2.6, b, s * 0.8, 1.3, 0.4);
+      CYL(g, 0.15, 0.15, 2.6, b, s * 0.8, 1.3, -1.4);
+      const wing = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.6),
+        new THREE.MeshBasicMaterial({ color: 0x8a3dff, transparent: true, opacity: 0.45, side: THREE.DoubleSide }));
+      wing.position.set(s * 2.0, 3.6, -0.5); wing.rotation.set(0, 0, s * 0.4); g.add(wing);
+    }
+    CYL(g, 0.25, 0.25, 4.5, b, 0, 3, -0.5, Math.PI / 2);
+    for (const z of [0.6, -0.2, -1.0]) add(g, new THREE.TorusGeometry(1.0, 0.13, 6, 16), b, 0, 2.8, z);
+    CONE(g, 0.3, 2, b, 0, 2.7, -3.6, -Math.PI / 2);
+    const l = new THREE.PointLight(0xb84dff, 1.2, 10); l.position.set(0, 3, 1); g.add(l);
+  },
+  gorilla(g) {
+    const d = 0x3a3a40, f = 0x6a6a70;
+    BALL(g, 1.8, d, 0, 2.6, 0, 1.1, 1, 0.9);
+    BALL(g, 1.1, f, 0, 2.6, 1.0, 1, 1, 0.5);
+    BALL(g, 0.9, d, 0, 4.1, 0.7);
+    BALL(g, 0.6, f, 0, 3.95, 1.35, 1, 0.8, 0.6);
+    for (const s of [-1, 1]) {
+      EYE(g, 0.1, 0xffaa22, s * 0.3, 4.2, 1.55);
+      CYL(g, 0.45, 0.55, 2.8, d, s * 2.0, 1.8, 0.4, 0, 0, s * 0.15);
+      CYL(g, 0.5, 0.5, 1.2, d, s * 0.8, 0.6, -0.2);
+    }
+    CYL(g, 0.7, 0.7, 0.45, gold, 0, 4.95, 0.65);
+    for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; CONE(g, 0.15, 0.5, gold, Math.cos(a) * 0.6, 5.4, 0.65 + Math.sin(a) * 0.6); }
+  },
+  angel(g) {
+    BOX(g, 1, 2.6, 1.4, 0xffffff, -0.5, 2.4, 0);
+    BOX(g, 1, 2.6, 1.4, 0xc0182a, 0.5, 2.4, 0);
+    BOX(g, 0.7, 1, 1, 0xffe8d0, -0.35, 4.2, 0.1);
+    BOX(g, 0.7, 1, 1, 0x8a1020, 0.35, 4.2, 0.1);
+    EYE(g, 0.12, 0x4da6ff, -0.3, 4.35, 0.62);
+    EYE(g, 0.12, 0xffd000, 0.3, 4.35, 0.62);
+    add(g, new THREE.TorusGeometry(0.4, 0.07, 6, 20), glowMat(0xffe14d), -0.35, 5.05, 0.1, Math.PI / 2);
+    CONE(g, 0.13, 0.6, 0x111111, 0.55, 4.95, 0.1, 0, 0, -0.3);
+    BOX(g, 0.2, 1.8, 2.4, 0xffffff, -1.5, 3.3, -0.5, 0, 0, 0.4);
+    BOX(g, 0.2, 1.8, 2.4, 0x3a0810, 1.5, 3.3, -0.5, 0, 0, -0.4);
+    const l = new THREE.PointLight(0xffe8a0, 0.8, 8); l.position.set(0, 4, 1); g.add(l);
+  },
+};
+function makeBossModel(type, scale) {
+  const inner = new THREE.Group();
+  BUILDERS[type](inner);
+  inner.scale.setScalar(scale);
+  const outer = new THREE.Group();
+  outer.add(inner);
+  outer.userData.eyes = inner.userData.eyes || [];
+  outer.userData.inner = inner;
+  return outer;
+}
+const FLOATING = { beluga: 0.8, angel: 0.6 };
+
+// ================= 구역 꾸미기 =================
+function decorate(z) {
+  const r = rng(z.i * 977 + 13);
+  const sign = Math.sign(z.nestZ);
+  const spot = () => {
+    for (let t = 0; t < 40; t++) {
+      const x = z.x0 + 2 + r() * (ZONE_W - 4), zz = -Z_MAX + 2 + r() * (Z_MAX * 2 - 4);
+      if (Math.abs(zz) < 4.5) continue;
+      if (Math.hypot(x - z.nestX, zz - z.nestZ) < 7.5) continue;
+      if (Math.hypot(x - z.homeX, zz - z.homeZ) < 4.5) continue;
+      return { x, z: zz };
+    }
+    return null;
+  };
+  const many = (n, fn) => { for (let k = 0; k < n; k++) { const p = spot(); if (p) fn(p.x, p.z, k); } };
+  const tree = (x, zz, trunkC, leafC, leafR) => {
+    CYL(scene, 0.35, 0.5, 3, trunkC, x, 1.5, zz);
+    BALL(scene, leafR, leafC, x, 3.6, zz);
+    OBST.push({ x, z: zz, r: 0.8 });
+  };
+  const rock = (x, zz, c, rr) => { add(scene, new THREE.DodecahedronGeometry(rr, 0), c, x, rr * 0.6, zz, x, zz, 0); OBST.push({ x, z: zz, r: rr }); };
+
+  switch (z.type) {
+    case 'swan': {
+      flat(14, 14, 0, z.cx, -sign * 13, 0.02, new THREE.MeshLambertMaterial({ color: 0x4aa8d8, emissive: 0x0a2a40 })).geometry = new THREE.CircleGeometry(7, 28);
+      for (let k = 0; k < 14; k++) { const a = k / 14 * Math.PI * 2; CYL(scene, 0.05, 0.08, 1.4, 0x6a8a3a, z.cx + Math.cos(a) * 7.3, 0.7, -sign * 13 + Math.sin(a) * 7.3); }
+      many(3, (x, zz) => rock(x, zz, 0x9a9c96, 1.3));
+      break;
+    }
+    case 'tiger': many(8, (x, zz) => tree(x, zz, 0x5a3a20, 0x1f5a1f, 2)); break;
+    case 'bear':
+      many(6, (x, zz) => { CONE(scene, 1.6, 4, 0x2f5a3a, x, 2, zz); CONE(scene, 0.9, 1.6, 0xffffff, x, 3.6, zz); OBST.push({ x, z: zz, r: 0.9 }); });
+      many(4, (x, zz) => { add(scene, new THREE.ConeGeometry(0.7, 2.5, 6), mat(0xbfe8ff, { emissive: 0x204050 }), x, 1.25, zz); OBST.push({ x, z: zz, r: 0.7 }); });
+      break;
+    case 'cerberus': {
+      const lava = new THREE.MeshBasicMaterial({ color: 0xff6a1a });
+      many(5, (x, zz) => { const m = flat(1, 1, 0, x, zz, 0.03, lava); m.geometry = new THREE.CircleGeometry(1.5 + r() * 1.5, 16); });
+      many(5, (x, zz) => rock(x, zz, 0x2a2020, 1.2));
+      const vx = z.cx - 6, vz = -sign * 18;
+      add(scene, new THREE.ConeGeometry(6, 9, 12, 1, true), 0x3a2420, vx, 4.5, vz);
+      add(scene, new THREE.CircleGeometry(1.6, 16), glowMat(0xff5a1a), vx, 8.6, vz, -Math.PI / 2);
+      OBST.push({ x: vx, z: vz, r: 5.5 });
+      break;
+    }
+    case 'beluga':
+      many(8, (x, zz, k) => {
+        const c = [0xff7aa8, 0xff9a3a, 0xb84dff][k % 3];
+        if (k % 2) BALL(scene, 0.9, c, x, 0.7, zz, 1, 1.2, 1); else CONE(scene, 0.6, 2.2, c, x, 1.1, zz);
+        OBST.push({ x, z: zz, r: 0.8 });
+      });
+      many(10, (x, zz) => CONE(scene, 0.15, 2.5 + r() * 2, 0x2a8a5a, x, 1.4, zz));
+      break;
+    case 'trex':
+      many(8, (x, zz) => { for (let k = 0; k < 3; k++) CONE(scene, 0.5, 1.6, 0x3a7a2a, x + Math.cos(k * 2) * 0.4, 0.8, zz + Math.sin(k * 2) * 0.4, Math.cos(k * 2) * 0.4, 0, Math.sin(k * 2) * 0.4); });
+      many(4, (x, zz) => rock(x, zz, 0x7a6248, 1.5));
+      break;
+    case 'skeleton':
+      many(9, (x, zz, k) => {
+        const c = k % 2 ? 0xb84dff : 0x4de8ff;
+        const m = add(scene, new THREE.OctahedronGeometry(0.9, 0), mat(c, { emissive: c, emissiveIntensity: 0.6 }), x, 1.4, zz);
+        m.scale.y = 1.8; OBST.push({ x, z: zz, r: 0.8 });
+      });
+      break;
+    case 'oni': many(7, (x, zz) => tree(x, zz, 0x4a2a1a, 0xff9ec4, 2.1)); break;
+    case 'gorilla':
+      many(8, (x, zz, k) => { CYL(scene, 0.8, 0.95, k % 3 ? 5 : 2.5, 0xb8b2a0, x, k % 3 ? 2.5 : 1.25, zz); OBST.push({ x, z: zz, r: 1 }); });
+      break;
+    case 'angel': {
+      flat(ZONE_W / 2, Z_MAX * 2, 0x5a1020, z.cx + ZONE_W / 4, 0, 0.015);
+      for (let k = 0; k < 6; k++) { const p = spot(); if (p && p.x < z.cx) for (let q = 0; q < 3; q++) BALL(scene, 0.9, 0xffffff, p.x + q * 0.8 - 0.8, 0.8 + (q % 2) * 0.3, p.z); }
+      many(7, (x, zz) => { if (x > z.cx) { CONE(scene, 0.5, 2.6, 0x8a0a1a, x, 1.3, zz); OBST.push({ x, z: zz, r: 0.6 }); } });
+      break;
+    }
+  }
+}
+
+// ================= 보스·둥지·알 만들기 =================
+const bosses = [];
+ZONES.forEach(z => {
+  flat(ZONE_W, Z_MAX * 2, z.ground, z.cx, 0);
+  decorate(z);
+
+  // 입구 문
+  for (const s of [-1, 1]) { BOX(scene, 0.5, 4, 0.5, 0x6a4a2a, z.x0, 2, s * 3.6); }
+  BOX(scene, 0.6, 0.5, 8, 0x6a4a2a, z.x0, 4.1, 0);
+  const sign = makeLabel(1.1, 5); sign.position.set(z.x0, 5.2, 0); sign.setText(`${z.icon} ${z.name} · ${z.boss}`); scene.add(sign);
+  z.gateLabel = makeLabel(0.8, 4); z.gateLabel.position.set(z.x0, 6.2, 0); scene.add(z.gateLabel);
+
+  // 둥지
+  const nest = new THREE.Group();
+  add(nest, new THREE.TorusGeometry(2.6, 0.9, 8, 20), 0x8a5f33, 0, 0.6, 0, -Math.PI / 2);
+  CYL(nest, 2.6, 2.4, 0.5, 0x5a3d20, 0, 0.25, 0);
+  nest.position.set(z.nestX, 0, z.nestZ); scene.add(nest);
+
+  // 알
+  const eggGeo = new THREE.SphereGeometry(0.6, 20, 16); eggGeo.scale(1, 1.3, 1);
+  z.eggMat = mat(z.egg, { emissive: new THREE.Color(z.egg).multiplyScalar(0.25) });
+  z.eggGeo = eggGeo;
+  z.eggMesh = shadowy(new THREE.Mesh(eggGeo, z.eggMat)); scene.add(z.eggMesh);
+  z.eggLabel = makeLabel(0.7, 3); z.eggLabel.position.set(z.nestX, 2.6, z.nestZ); scene.add(z.eggLabel);
+  z.taken = false; z.delivered = false;
+
+  // 보스
+  const mesh = makeBossModel(z.type, z.scale);
+  scene.add(mesh);
+  const label = makeLabel(1, 2); mesh.add(label);
+  label.position.y = 5.2 * z.scale;
+  mesh.rotation.y = sleepFacing(z);
+  // b.z 는 보스의 구역, 보스 위치는 (b.x, b.zpos)
+  bosses.push({ z, mesh, label, eyes: mesh.userData.eyes, x: z.homeX, zpos: z.homeZ,
+    r: 1.6 * z.scale, mode: 'sleep', wake: 0, float: FLOATING[z.type] || 0 });
+});
+function sleepFacing(z) { return Math.atan2(0, -z.homeZ); }   // 잘 때는 길 쪽을 봐요
+
+// ================= 플레이어 (1인칭) =================
+const EYE_H = 1.7;
+const player = { x: 3, z: 1, r: 0.6, yaw: -Math.PI / 2, pitch: -0.05 };
+const hand = new THREE.Group();
+let heldEgg = null;
+for (const s of [-0.22, 0.22]) BOX(hand, 0.16, 0.16, 0.5, 0xffd2a1, s, -0.12, 0.15);
+hand.position.set(0.45, -0.45, -0.9);
+hand.visible = false;
+camera.add(hand);
+
+// ================= 트레일 =================
+const footGeo = new THREE.CircleGeometry(0.22, 12); footGeo.rotateX(-Math.PI / 2);
+let trail = [];
+function addFootprint(x, z, side) {
+  const m = new THREE.Mesh(footGeo, new THREE.MeshBasicMaterial({ color: 0xff6a3d, transparent: true, opacity: 0.9 }));
+  m.scale.set(1, 1, 1.5); m.position.set(x + side.x, 0.05, z + side.z); scene.add(m);
+  trail.push({ x, z, mesh: m, age: 0 });
+}
+function clearTrail() { for (const p of trail) scene.remove(p.mesh); trail = []; }
+function shiftTrail() { const p = trail.shift(); if (p) scene.remove(p.mesh); }
+
+// ================= 상태 =================
+const HATCH_TIME = 20;
+const scoreEl = document.getElementById('score'), speedEl = document.getElementById('speed');
+const whereEl = document.getElementById('where'), statusEl = document.getElementById('status');
+const overlay = document.getElementById('overlay'), dangerEl = document.getElementById('danger');
+const trainEl = document.getElementById('train'), trainFill = document.getElementById('trainFill');
+const popEl = document.getElementById('pop');
+let state = 'ready', carrying = null, hatched = 0, flash = 0, lastFoot = null, footSide = 1, popTimer = 0;
+let points = 0;            // 스피드 (끝없이 올라가요)
+let incubating = [], chicks = [];
+let isTouch = false, wonOnce = false;
+
+function setStatus(msg) { if (msg) statusEl.textContent = msg; }
+function pop(text) { popEl.textContent = text; popEl.classList.add('show'); popTimer = 1.6; }
+function showOverlay(title, lines, go) {
+  overlay.innerHTML = `<h1>${title}</h1>${lines.map(l => `<p>${l}</p>`).join('')}<div class="go">${go}</div>`;
+  overlay.classList.remove('hidden');
+}
+const nextZone = () => ZONES.find(z => z.need > points);
+
+function lockMouse() { if (!isTouch && canvas.requestPointerLock) canvas.requestPointerLock(); }
+function startOrResume() {
+  if (state === 'play') return;
+  const first = state === 'ready';
+  state = 'play';
+  overlay.classList.add('hidden');
+  lockMouse();
+  if (first) setStatus('먼저 🦢 호수의 백조 알을 훔쳐 봐요! (길을 따라 오른쪽)');
+}
+
+// ================= 입력 =================
+const keys = {};
+addEventListener('keydown', e => {
+  const k = e.key.toLowerCase();
+  keys[k] = true;
+  if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
+  if (k === ' ' || k === 'enter') startOrResume();
+});
+addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+function look(dx, dy, sens) {
+  player.yaw -= dx * sens;
+  player.pitch = Math.max(-1.3, Math.min(1.3, player.pitch - dy * sens));
+}
+addEventListener('mousemove', e => {
+  if (state === 'play' && document.pointerLockElement === canvas) look(e.movementX, e.movementY, 0.0025);
+});
+document.addEventListener('pointerlockchange', () => {
+  if (document.pointerLockElement !== canvas && state === 'play' && !isTouch) {
+    state = 'pause';
+    showOverlay('⏸️ 잠깐 멈춤', ['보스도 멈춰 있어요.'], '화면을 클릭해서 계속하기');
+  }
+});
+const touches = {};
+let joy = { x: 0, y: 0 };
+addEventListener('pointerdown', e => {
+  if (e.pointerType === 'touch') isTouch = true;
+  if (state !== 'play') { startOrResume(); return; }
+  if (e.pointerType === 'mouse') { if (document.pointerLockElement !== canvas) lockMouse(); return; }
+  touches[e.pointerId] = { side: e.clientX < innerWidth / 2 ? 'move' : 'look', sx: e.clientX, sy: e.clientY, lx: e.clientX, ly: e.clientY };
+});
+addEventListener('pointermove', e => {
+  const t = touches[e.pointerId];
+  if (!t) return;
+  if (t.side === 'move') {
+    joy.x = Math.max(-1, Math.min(1, (e.clientX - t.sx) / 60));
+    joy.y = Math.max(-1, Math.min(1, (e.clientY - t.sy) / 60));
+  } else { look(e.clientX - t.lx, e.clientY - t.ly, 0.006); t.lx = e.clientX; t.ly = e.clientY; }
+});
+function endTouch(e) { const t = touches[e.pointerId]; if (t && t.side === 'move') joy = { x: 0, y: 0 }; delete touches[e.pointerId]; }
+addEventListener('pointerup', endTouch);
+addEventListener('pointercancel', endTouch);
+
+// ================= 도우미 =================
+const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+const bpos = b => ({ x: b.x, z: b.zpos });
+const onTread = o => Math.abs(o.x - TREAD.x) < TREAD.len / 2 && Math.abs(o.z - TREAD.z) < TREAD.wid / 2;
+const inHome = o => Math.abs(o.x - HOME.x) < HOME.half && Math.abs(o.z - HOME.z) < HOME.half;
+function pushOutOfBox(o, h) {
+  const px = o.x - h.x, pz = o.z - h.z;
+  if (Math.abs(px) < h.hx + o.r && Math.abs(pz) < h.hz + o.r) {
+    const ox = h.hx + o.r - Math.abs(px), oz = h.hz + o.r - Math.abs(pz);
+    if (ox < oz) o.x += Math.sign(px) * ox; else o.z += Math.sign(pz) * oz;
+  }
+}
+function collide(o) {
+  for (const k of OBST) {
+    if (Math.abs(o.x - k.x) > 8) continue;
+    const d = dist(o, k), min = o.r + k.r;
+    if (d < min && d > 0) { o.x = k.x + (o.x - k.x) / d * min; o.z = k.z + (o.z - k.z) / d * min; }
+  }
+  pushOutOfBox(o, HOUSE_BOX);
+  pushOutOfBox(o, TREAD_BLOCK);
+  o.x = Math.max(X_MIN + o.r, Math.min(X_MAX - o.r, o.x));
+  o.z = Math.max(-Z_MAX + o.r, Math.min(Z_MAX - o.r, o.z));
+}
+function moveToward(o, t, step) {
+  const d = dist(o, t);
+  if (d < 0.001) return d;
+  const s = Math.min(step, d);
+  o.x += (t.x - o.x) / d * s; o.z += (t.z - o.z) / d * s;
+  return d;
+}
+function turnTo(mesh, dx, dz, dt) {
+  if (Math.abs(dx) + Math.abs(dz) < 1e-5) return;
+  let diff = Math.atan2(dx, dz) - mesh.rotation.y;
+  diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+  mesh.rotation.y += diff * Math.min(1, dt * 10);
+}
+
+// ================= 부화 =================
+function hatchText() {
+  const el = document.getElementById('hatch');
+  el.textContent = incubating.length ? '🥚 부화 중: ' + incubating.map(e => `${e.z.icon}${Math.ceil(e.time)}초`).join(' ') : '';
+}
+
+// ================= 업데이트 =================
+let walkTime = 0, clockT = 0;
+function update(dt) {
+  clockT += dt;
+  flames.forEach((f, i) => { const s = 1 + Math.sin(clockT * 9 + i * 2) * 0.15; f.scale.set(s, 1 + Math.sin(clockT * 13 + i) * 0.25, s); });
+  sparkles.forEach(s => {
+    const u = s.userData, y = (u.y + clockT * u.sp) % 4.5;
+    s.position.set(u.x, 0.6 + y, u.z);
+    const k = 0.15 + Math.abs(Math.sin(clockT * 3 + u.x)) * 0.3; s.scale.set(k, k, 1);
+  });
+  // 알·표지판
+  for (const z of ZONES) {
+    z.eggMesh.visible = !z.taken;
+    z.eggMesh.position.set(z.nestX, 1.0 + Math.sin(clockT * 2 + z.i) * 0.08, z.nestZ);
+    const ok = points >= z.need;
+    z.eggLabel.visible = !z.taken;
+    z.eggLabel.setText(ok ? '🥚 훔치기!' : `🔒 ${fmt(z.need)}`, ok ? '#7dff8a' : '#ff8a8a');
+    z.gateLabel.setText(z.delivered ? '✅ 훔침' : ok ? `🔓 필요 스피드 ${fmt(z.need)}` : `🔒 필요 스피드 ${fmt(z.need)}`,
+      z.delivered ? '#7dff8a' : ok ? '#ffffff' : '#ff8a8a');
+  }
+
+  if (state !== 'play') { bosses.forEach(b => animateBoss(b, false)); return; }
+
+  // ---- 이동 ----
+  let f = 0, s = 0;
+  if (keys['w'] || keys['arrowup']) f += 1;
+  if (keys['s'] || keys['arrowdown']) f -= 1;
+  if (keys['d'] || keys['arrowright']) s += 1;
+  if (keys['a'] || keys['arrowleft']) s -= 1;
+  if (!f && !s) { f = -joy.y; s = joy.x; }
+  const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+  const rx = Math.cos(player.yaw), rz = -Math.sin(player.yaw);
+  const mx = fx * f + rx * s, mz = fz * f + rz * s;
+  const ml = Math.hypot(mx, mz);
+  const speed = moveSpeedFor(points);
+  let forwardOnTread = 0;
+  if (ml > 0.05) {
+    const k = Math.min(1, ml) / ml;
+    player.x += mx * k * speed * dt; player.z += mz * k * speed * dt;
+    walkTime += dt * 11;
+    forwardOnTread = mx * k;
+  }
+
+  // ---- 런닝머신: 앞으로 달리면 스피드가 끝없이 UP ----
+  const riding = onTread(player);
+  if (riding) player.x -= speed * 0.95 * dt;
+  const training = riding && forwardOnTread > 0.6 && !carrying;
+  beltTex.offset.x += dt * (training ? 2.2 : 0.4);
+  const nz = nextZone();
+  if (training) {
+    const before = points;
+    points = Math.min(1e300, points + (1 + points * TRAIN_RATE) * dt);
+    const unlocked = ZONES.find(z => z.need > before && z.need <= points);
+    if (unlocked) pop(`🔓 ${unlocked.icon} ${unlocked.boss} 알 잠금 해제!`);
+  }
+  const prevNeed = [...ZONES].reverse().find(z => z.need <= points)?.need || 0;
+  const progress = nz ? (points - prevNeed) / (nz.need - prevNeed) : 1;
+  trainEl.style.display = riding && !carrying ? 'block' : 'none';
+  trainEl.firstChild.textContent = training ? `🏃 훈련 중! +${fmt(1 + points * TRAIN_RATE)}/초` : '⬆️ 화면 쪽으로 달려요';
+  trainFill.style.width = Math.min(100, progress * 100) + '%';
+  drawScreen(points, Math.min(1, progress), nz ? `다음: ${nz.boss}` : '무한 질주!');
+  speedEl.textContent = `⚡ 스피드 ${fmt(points)}` + (nz ? ` (다음 ${nz.icon} ${fmt(nz.need)})` : '');
+  if (popTimer > 0) { popTimer -= dt; if (popTimer <= 0) popEl.classList.remove('show'); }
+
+  collide(player);
+  const here = inHome(player) ? null : zoneAt(player.x);
+  whereEl.textContent = here ? `📍 ${here.icon} ${here.name}` : (inHome(player) ? '📍 내 기지' : '📍 길');
+
+  // ---- 트레일 ----
+  if (carrying) {
+    const gap = 1 + speed * 0.03;
+    if (!lastFoot || dist(player, lastFoot) > gap) {
+      const ref = lastFoot || { x: player.x - fx, z: player.z - fz };
+      const dx = player.x - ref.x, dz = player.z - ref.z, dl = Math.hypot(dx, dz) || 1;
+      footSide *= -1;
+      addFootprint(player.x, player.z, { x: -dz / dl * 0.25 * footSide, z: dx / dl * 0.25 * footSide });
+      lastFoot = { x: player.x, z: player.z };
+    }
+  }
+  for (const p of trail) { p.age += dt; p.mesh.material.opacity = Math.max(0.35, 0.9 - p.age * 0.03); }
+
+  // ---- 알 훔치기 ----
+  if (!carrying) {
+    for (const z of ZONES) {
+      if (z.taken || dist(player, { x: z.nestX, z: z.nestZ }) > player.r + 1.0) continue;
+      if (points < z.need) {
+        if (statusEl.textContent.indexOf('필요') < 0) setStatus(`🔒 ${z.boss} 알은 스피드 ${fmt(z.need)} 필요해요! 런닝머신에서 달려요`);
+        continue;
+      }
+      z.taken = true; carrying = z;
+      heldEgg = new THREE.Mesh(z.eggGeo, z.eggMat); heldEgg.scale.setScalar(0.55); heldEgg.position.set(0, 0.1, 0);
+      hand.add(heldEgg); hand.visible = true;
+      clearTrail(); lastFoot = null;
+      const b = bosses[z.i]; b.mode = 'chase'; b.wake = 0.8;
+      flash = 0.4;
+      setStatus(`${z.icon} ${z.boss}가 깼다! 기지로 도망쳐!`);
+      break;
+    }
+  }
+
+  // ---- 기지 도착 → 부화기 ----
+  if (carrying && inHome(player)) {
+    const z = carrying;
+    z.delivered = true;
+    hand.remove(heldEgg); hand.visible = false; carrying = null;
+    const sp = slotPos(z.i);
+    const m = shadowy(new THREE.Mesh(z.eggGeo, z.eggMat)); m.position.set(sp.x, 1.2, sp.z); scene.add(m);
+    const label = makeLabel(0.6, 2); label.position.set(sp.x, 2.3, sp.z); scene.add(label);
+    incubating.push({ z, mesh: m, label, time: HATCH_TIME });
+    clearTrail();
+    bosses[z.i].mode = 'return';
+    setStatus(`${z.icon} ${z.boss} 알을 부화기에 넣었어요! ${HATCH_TIME}초 뒤 부화해요`);
+  }
+
+  // ---- 부화 ----
+  for (const e of incubating) {
+    e.time -= dt;
+    e.mesh.rotation.z = e.time < 5 ? Math.sin(clockT * 25) * 0.25 : Math.sin(clockT * 3) * 0.05;
+    e.label.setText(Math.max(0, Math.ceil(e.time)) + '초', e.time < 5 ? '#ffd34d' : '#ffffff');
+  }
+  const done = incubating.filter(e => e.time <= 0);
+  for (const e of done) {
+    scene.remove(e.mesh); scene.remove(e.label);
+    const baby = makeBossModel(e.z.type, 0.28);
+    const sp = slotPos(e.z.i);
+    scene.add(baby);
+    chicks.push({ mesh: baby, x: sp.x, z: sp.z, hop: Math.random() * 6, float: (FLOATING[e.z.type] || 0) * 0.3 });
+    hatched++;
+    pop(`🐣 아기 ${e.z.boss} 탄생!`);
+    setStatus(`🐣 아기 ${e.z.boss}가 태어났어요! (${hatched}/${ZONES.length})`);
+  }
+  if (done.length) incubating = incubating.filter(e => e.time > 0);
+  hatchText();
+  scoreEl.textContent = `🐣 부화 ${hatched} / ${ZONES.length}`;
+
+  let lead = player;
+  chicks.forEach((c, i) => {
+    const gap = i === 0 ? 1.8 : 1.3;
+    const d = dist(c, lead), before = { x: c.x, z: c.z };
+    if (d > gap) moveToward(c, lead, Math.min(d - gap, Math.max(8, speed * 1.1) * dt));
+    const moved = Math.hypot(c.x - before.x, c.z - before.z) > 0.001;
+    c.hop += dt * (moved ? 14 : 3);
+    turnTo(c.mesh, lead.x - c.x, lead.z - c.z, dt);
+    c.mesh.position.set(c.x, c.float + Math.abs(Math.sin(c.hop)) * (moved ? 0.3 : 0.05), c.z);
+    lead = c;
+  });
+
+  if (hatched >= ZONES.length && !wonOnce) {
+    wonOnce = true; state = 'win';
+    if (document.pointerLockElement) document.exitPointerLock();
+    showOverlay('🎉 보스 10마리 모두 부화!', ['모든 보스의 알을 훔쳐서 부화시켰어요.', `최종 스피드: ${fmt(points)} — 스피드는 계속 올릴 수 있어요!`], '화면을 클릭해서 계속 놀기');
+    return;
+  }
+
+  // ---- 보스 ----
+  let nearest = Infinity;
+  for (const b of bosses) {
+    let moving = false;
+    const bp = bpos(b);
+    if (b.mode === 'chase') {
+      if (b.wake > 0) b.wake -= dt;
+      else {
+        let step = b.z.bossSpeed * dt;
+        const before = { ...bp };
+        if (dist(bp, player) < 5 || trail.length === 0) {
+          moveToward(bp, player, step);
+          while (trail.length && dist(bp, trail[0]) < 2.5) shiftTrail();
+        } else {
+          // 발자국을 하나씩 따라가요
+          while (step > 0 && trail.length) {
+            const d = dist(bp, trail[0]);
+            if (d <= step) { bp.x = trail[0].x; bp.z = trail[0].z; step -= d; shiftTrail(); }
+            else { moveToward(bp, trail[0], step); step = 0; }
+          }
+        }
+        const o = { x: bp.x, z: bp.z, r: b.r };
+        collide(o); bp.x = o.x; bp.z = o.z;
+        turnTo(b.mesh, bp.x - before.x, bp.z - before.z, dt);
+        moving = true;
+        nearest = Math.min(nearest, dist(bp, player));
+        if (dist(bp, player) < b.r + player.r - 0.2) caught(b);
+      }
+    } else if (b.mode === 'return') {
+      const before = { ...bp };
+      const d = moveToward(bp, { x: b.z.homeX, z: b.z.homeZ }, b.z.bossSpeed * dt);
+      turnTo(b.mesh, bp.x - before.x, bp.z - before.z, dt);
+      moving = true;
+      if (d < 0.3) { b.mode = 'sleep'; b.mesh.rotation.y = sleepFacing(b.z); }
+    }
+    if (b.mode !== 'sleep' || moving) { b.x = bp.x; b.zpos = bp.z; }
+    animateBoss(b, moving);
+  }
+
+  dangerEl.style.opacity = Math.max(isFinite(nearest) ? Math.max(0, 1 - nearest / 12) : 0, flash * 2);
+  if (flash > 0) flash -= dt;
+}
+
+function caught(b) {
+  const z = b.z;
+  z.taken = false;
+  if (heldEgg) hand.remove(heldEgg);
+  hand.visible = false; carrying = null;
+  clearTrail();
+  b.mode = 'return';
+  player.x = 3; player.z = 1; player.yaw = -Math.PI / 2;
+  flash = 0.6;
+  pop(`😱 ${z.boss}에게 잡혔다!`);
+  setStatus(`${z.boss}에게 알을 빼앗겼어요. 스피드를 더 올리고 다시 도전!`);
+}
+
+function animateBoss(b, moving) {
+  const sleep = b.mode === 'sleep';
+  b.eyes.forEach(e => e.scale.y = sleep ? 0.12 : 1);
+  if (sleep) b.label.setText('Zzz', '#ffffff');
+  else if (b.mode === 'chase') b.label.setText('!', '#ff3b3b');
+  else b.label.setText('?', '#ffd34d');
+  const bob = moving ? Math.abs(Math.sin(clockT * 10)) * 0.4 : Math.sin(clockT * 2 + b.z.i) * 0.08;
+  b.mesh.position.set(b.x, b.float + bob, b.zpos);
+  const sq = sleep ? 1 + Math.sin(clockT * 2 + b.z.i) * 0.03 : 1;
+  b.mesh.scale.set(sq, 1 / sq, sq);
+}
+
+// ================= 카메라 =================
+function updateCamera() {
+  camera.position.set(player.x, EYE_H + Math.sin(walkTime) * 0.06, player.z);
+  camera.rotation.set(player.pitch, player.yaw, 0);
+  hand.position.y = -0.45 + Math.sin(walkTime * 2) * 0.015;
+  sun.position.set(player.x - 20, 40, player.z + 20);
+  sun.target.position.set(player.x, 0, player.z);
+}
+
+// ================= 미니맵 (내 주변) =================
+const mm = document.getElementById('minimap').getContext('2d');
+const css = n => '#' + n.toString(16).padStart(6, '0');
+function drawMinimap() {
+  const MW = 360, MH = 240, VIEW = 90, k = MW / VIEW;
+  const X = x => MW / 2 + (x - player.x) * k, Z = z => MH / 2 + (z - player.z) * k;
+  mm.fillStyle = '#4a7a30'; mm.fillRect(0, 0, MW, MH);
+  mm.fillStyle = '#72b04a'; mm.fillRect(X(X_MIN), Z(-Z_MAX), (ZONE_START - X_MIN) * k, Z_MAX * 2 * k);
+  for (const z of ZONES) { mm.fillStyle = css(z.ground); mm.fillRect(X(z.x0), Z(-Z_MAX), ZONE_W * k, Z_MAX * 2 * k); }
+  mm.fillStyle = '#d9c08a'; mm.fillRect(X(8), Z(-3), (X_MAX - 8) * k, 6 * k);
+  mm.fillStyle = '#ffd96a'; mm.fillRect(X(-8), Z(-8), 16 * k, 16 * k);
+  mm.fillStyle = '#4de8ff'; mm.fillRect(X(TREAD.x - TREAD.len / 2), Z(TREAD.z - TREAD.wid / 2), TREAD.len * k, TREAD.wid * k);
+  mm.strokeStyle = '#000'; mm.lineWidth = 3; mm.strokeRect(X(X_MIN), Z(-Z_MAX), (X_MAX - X_MIN) * k, Z_MAX * 2 * k);
+  mm.fillStyle = 'rgba(0,0,0,0.3)';
+  for (const o of OBST) if (Math.abs(o.x - player.x) < 60) { mm.beginPath(); mm.arc(X(o.x), Z(o.z), o.r * k, 0, 7); mm.fill(); }
+  mm.font = 'bold 22px sans-serif'; mm.textAlign = 'center'; mm.textBaseline = 'middle';
+  for (const z of ZONES) {
+    if (Math.abs(z.cx - player.x) > 70) continue;
+    mm.fillStyle = '#7a5530'; mm.beginPath(); mm.arc(X(z.nestX), Z(z.nestZ), 2.6 * k, 0, 7); mm.fill();
+    if (!z.taken) { mm.fillStyle = points >= z.need ? '#fff6df' : '#777'; mm.beginPath(); mm.arc(X(z.nestX), Z(z.nestZ), 6, 0, 7); mm.fill(); }
+  }
+  mm.fillStyle = '#ff7a4d';
+  for (const p of trail) mm.fillRect(X(p.x) - 2, Z(p.z) - 2, 4, 4);
+  for (const b of bosses) {
+    if (Math.abs(b.x - player.x) > 70) continue;
+    mm.fillStyle = b.mode === 'chase' ? '#ff2b2b' : '#a070c0';
+    mm.beginPath(); mm.arc(X(b.x), Z(b.zpos), b.mode === 'chase' ? 11 : 8, 0, 7); mm.fill();
+    mm.fillText(b.z.icon, X(b.x), Z(b.zpos) - 18);
+  }
+  mm.save(); mm.translate(MW / 2, MH / 2); mm.rotate(-player.yaw);
+  mm.fillStyle = '#3b82f6'; mm.strokeStyle = '#fff'; mm.lineWidth = 2;
+  mm.beginPath(); mm.moveTo(0, -12); mm.lineTo(8, 8); mm.lineTo(0, 3); mm.lineTo(-8, 8); mm.closePath();
+  mm.fill(); mm.stroke(); mm.restore();
+}
+
+// ================= 루프 =================
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  update(dt);
+  updateCamera();
+  drawMinimap();
+  renderer.render(scene, camera);
+  requestAnimationFrame(loop);
+}
+drawScreen(0, 0, '다음: 타이거');
+setStatus('화면을 클릭해서 시작');
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
